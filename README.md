@@ -7,8 +7,11 @@ A Jekyll-based static site generator that displays food truck events from Supaba
 - **Saul Bass-inspired Design** - Bold, geometric styling with custom color scheme
 - **Real-time Data** - Fetches events from Supabase API
 - **Interactive Map** - Google Maps integration with custom pins
+- **Address Search** - Find trucks within 5 miles of any address with autocomplete
 - **Filtering & Sorting** - Filter by date, truck, location with sorting options
 - **Responsive Design** - Works on desktop and mobile devices
+- **Dark Mode** - Toggle between light and dark themes
+- **Weather Integration** - View current weather conditions for food truck locations
 
 ## Quick Start
 
@@ -51,6 +54,12 @@ GOOGLE_GEOCODING_API_KEY=your-google-geocoding-api-key
 SITE_URL=https://your-domain.com
 ```
 
+**Note:** Your Google Maps API key must have the following APIs enabled:
+- Maps JavaScript API
+- Places API (for address autocomplete)
+- Distance Matrix API (for driving distance calculations)
+- Geocoding API (optional, for backend geocoding)
+
 ## Deployment
 
 ### GitHub Pages
@@ -84,6 +93,35 @@ docker run --rm --entrypoint="" \
 - **Google Maps API** - Geocoding and map display
 - **Docker** - Containerized development and deployment
 - **GitHub Actions** - Automated builds and deployment
+
+## Using the Address Search
+
+The address search feature helps you find food trucks near any location:
+
+1. **Enter an Address** - Type any address in the search box at the top of the map
+2. **Set Distance** - Adjust the mile radius (1-50 miles) using the number input
+3. **Autocomplete** - As you type, Google Places will suggest valid addresses
+4. **Select Location** - Choose an address from the suggestions
+5. **View Results** - The map will:
+   - Place a red marker at your location
+   - Show a radius circle matching your selected distance
+   - Highlight trucks within your specified distance (larger pins)
+   - Dim trucks outside the radius (smaller, faded pins)
+   - Sort event cards by distance (nearest first)
+   - Display distance badges showing miles and drive time
+6. **Adjust Distance** - Change the mile input anytime to update the search radius
+7. **Clear Search** - Click the × button to clear your location and reset the map
+
+### How It Works
+
+- Uses Google Places Autocomplete API for address verification
+- Calculates **actual driving distances** using Google Maps Distance Matrix API
+- Shows estimated drive times to each truck location
+- User-configurable search radius from 1 to 50 miles
+- Real-time updates when you change the distance
+- Filters trucks within your specified driving distance
+- Falls back to straight-line distance if driving routes are unavailable
+- Updates the UI in real-time as you search
 
 ## Customization
 

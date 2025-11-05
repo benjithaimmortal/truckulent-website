@@ -17,6 +17,35 @@ map: true
         <div class="content__layout">
             <!-- Map Container -->
             <div class="map-container" id="map-container">
+                <!-- Address Search -->
+                <div class="address-search" id="address-search">
+                    <div class="address-search__input-wrapper">
+                        <span class="address-search__icon">📍</span>
+                        <input 
+                            type="text" 
+                            id="address-input" 
+                            class="address-search__input" 
+                            placeholder="Enter your address to find nearby trucks..."
+                            autocomplete="off"
+                        />
+                        <div class="address-search__distance">
+                            <label for="distance-input" class="address-search__distance-label">within</label>
+                            <input 
+                                type="number" 
+                                id="distance-input" 
+                                class="address-search__distance-input" 
+                                value="5"
+                                min="1"
+                                max="50"
+                                step="1"
+                            />
+                            <span class="address-search__distance-unit">mi</span>
+                        </div>
+                        <button id="clear-address" class="address-search__clear" aria-label="Clear address" style="display: none;">×</button>
+                    </div>
+                    <div id="address-results" class="address-search__results" style="display: none;"></div>
+                </div>
+                
                 <div id="main-map" class="main-map"></div>
                 
                 <!-- Weather Toggle Button -->

@@ -88,6 +88,13 @@ class FoodTruckApp {
     this.weatherEnabled = false;
     this.weatherLoading = false;
     
+    // User location tracking
+    this.userLocation = null;
+    this.userMarker = null;
+    this.userLocationLabel = null;
+    this.nearbyRadius = 5; // miles
+    this.autocomplete = null;
+    
     this.init();
   }
   
@@ -98,6 +105,7 @@ class FoodTruckApp {
       this.setupEventHandlers();
       this.addEventMarkers();
       this.initializeWeather();
+      this.initializeAddressSearch();
     } catch (error) {
       console.error('Failed to initialize app:', error);
     }
@@ -329,6 +337,541 @@ class FoodTruckApp {
     const key = `${roundedLat},${roundedLng}`;
     
     return this.weatherData.get(key);
+  }
+  
+  // Address Search Methods
+  initializeAddressSearch() {
+    if (typeof google === 'undefined' || !google.maps.places) {
+      console.warn('Google Places API not loaded');
+      return;
+    }
+    
+    const addressInput = document.getElementById('address-input');
+    const clearButton = document.getElementById('clear-address');
+    const distanceInput = document.getElementById('distance-input');
+    
+    if (!addressInput) return;
+    
+    // Initialize Google Places Autocomplete
+    this.autocomplete = new google.maps.places.Autocomplete(addressInput, {
+      types: ['address'],
+      componentRestrictions: { country: 'us' },
+      fields: ['formatted_address', 'geometry', 'name']
+    });
+    
+    // Handle place selection
+    this.autocomplete.addListener('place_changed', () => {
+      const place = this.autocomplete.getPlace();
+      
+      if (!place.geometry || !place.geometry.location) {
+        console.error('No location details available for this address');
+        return;
+      }
+      
+      this.handleAddressSelect(place);
+    });
+    
+    // Clear button handler
+    if (clearButton) {
+      clearButton.addEventListener('click', () => {
+        this.clearUserLocation();
+        addressInput.value = '';
+        clearButton.style.display = 'none';
+      });
+    }
+    
+    // Show clear button when typing
+    addressInput.addEventListener('input', (e) => {
+      if (clearButton) {
+        clearButton.style.display = e.target.value ? 'block' : 'none';
+      }
+    });
+    
+    // Distance input change handler
+    if (distanceInput) {
+      distanceInput.addEventListener('change', () => {
+        const newRadius = parseFloat(distanceInput.value);
+        
+        // Validate input
+        if (isNaN(newRadius) || newRadius < 1) {
+          distanceInput.value = 1;
+          this.nearbyRadius = 1;
+        } else if (newRadius > 50) {
+          distanceInput.value = 50;
+          this.nearbyRadius = 50;
+        } else {
+          this.nearbyRadius = newRadius;
+        }
+        
+        // Re-filter if user location is already set
+        if (this.userLocation) {
+          console.log(`📏 Distance changed to ${this.nearbyRadius} miles`);
+          this.updateCircleRadius();
+          this.filterNearbyTrucks();
+        }
+      });
+      
+      // Also handle live input for immediate updates
+      distanceInput.addEventListener('input', () => {
+        const newRadius = parseFloat(distanceInput.value);
+        
+        if (!isNaN(newRadius) && newRadius >= 1 && newRadius <= 50 && this.userLocation) {
+          this.nearbyRadius = newRadius;
+          this.updateCircleRadius();
+        }
+      });
+    }
+    
+    console.log('✅ Address search initialized');
+  }
+  
+  getSearchRadius() {
+    const distanceInput = document.getElementById('distance-input');
+    if (distanceInput) {
+      const value = parseFloat(distanceInput.value);
+      if (!isNaN(value) && value >= 1 && value <= 50) {
+        return value;
+      }
+    }
+    return 5; // Default fallback
+  }
+  
+  handleAddressSelect(place) {
+    const location = place.geometry.location;
+    const lat = location.lat();
+    const lng = location.lng();
+    
+    // Update nearbyRadius from input before setting location
+    this.nearbyRadius = this.getSearchRadius();
+    
+    console.log(`📍 User location: ${place.formatted_address} (${lat}, ${lng})`);
+    
+    this.setUserLocation(lat, lng, place.formatted_address || place.name);
+    this.filterNearbyTrucks();
+  }
+  
+  setUserLocation(lat, lng, address) {
+    // Remove existing user marker and label if any
+    this.clearUserLocation();
+    
+    this.userLocation = { lat, lng, address };
+    
+    // Create custom user marker
+    const userMarker = new google.maps.Marker({
+      position: { lat, lng },
+      map: this.map,
+      title: 'Your Location',
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 12,
+        fillColor: '#FF6B6B',
+        fillOpacity: 1,
+        strokeColor: '#FFFFFF',
+        strokeWeight: 3
+      },
+      zIndex: 1000
+    });
+    
+    this.userMarker = userMarker;
+    
+    // Add label for user marker
+    const UserLocationLabel = class extends google.maps.OverlayView {
+      constructor(position, text) {
+        super();
+        this.position = position;
+        this.text = text;
+        this.div = null;
+      }
+      
+      onAdd() {
+        const div = document.createElement('div');
+        div.className = 'user-marker-label';
+        div.innerHTML = `<div class="user-marker-badge">${this.text}</div>`;
+        
+        this.div = div;
+        const panes = this.getPanes();
+        panes.overlayLayer.appendChild(div);
+      }
+      
+      draw() {
+        const overlayProjection = this.getProjection();
+        const position = overlayProjection.fromLatLngToDivPixel(this.position);
+        
+        if (this.div) {
+          this.div.style.left = (position.x - 35) + 'px';
+          this.div.style.top = (position.y - 40) + 'px';
+        }
+      }
+      
+      onRemove() {
+        if (this.div) {
+          this.div.parentNode.removeChild(this.div);
+          this.div = null;
+        }
+      }
+    };
+    
+    const label = new UserLocationLabel(
+      new google.maps.LatLng(lat, lng),
+      'Your Location'
+    );
+    
+    label.setMap(this.map);
+    this.userLocationLabel = label;
+    
+    // Draw circle around user location as visual reference (actual filtering uses driving distance)
+    const circle = new google.maps.Circle({
+      strokeColor: '#FF6B6B',
+      strokeOpacity: 0.4,
+      strokeWeight: 2,
+      fillColor: '#FF6B6B',
+      fillOpacity: 0.1,
+      map: this.map,
+      center: { lat, lng },
+      radius: this.nearbyRadius * 1609.34 // Convert miles to meters (approximate reference)
+    });
+    
+    this.userLocationCircle = circle;
+    
+    // Create info window for user marker
+    const infoWindow = new google.maps.InfoWindow({
+      content: `
+        <div class="map-info">
+          <h3 class="map-info__title">Your Location</h3>
+          <p class="map-info__address">${address}</p>
+          <p style="font-size: 0.85rem; color: var(--text-light); margin-top: 0.5rem;">
+            🚗 Showing trucks within ${this.nearbyRadius} miles driving distance
+          </p>
+        </div>
+      `
+    });
+    
+    userMarker.addListener('click', () => {
+      this.closeAllInfoWindows();
+      infoWindow.open(this.map, userMarker);
+    });
+    
+    // Center map on user location with appropriate zoom
+    this.map.setCenter({ lat, lng });
+    this.map.setZoom(13);
+  }
+  
+  updateCircleRadius() {
+    if (!this.userLocationCircle || !this.userLocation) return;
+    
+    // Update the circle radius
+    this.userLocationCircle.setRadius(this.nearbyRadius * 1609.34); // Convert miles to meters
+    
+    console.log(`🔄 Circle radius updated to ${this.nearbyRadius} miles`);
+  }
+  
+  clearUserLocation() {
+    // Remove user marker
+    if (this.userMarker) {
+      this.userMarker.setMap(null);
+      this.userMarker = null;
+    }
+    
+    // Remove user location label
+    if (this.userLocationLabel) {
+      this.userLocationLabel.setMap(null);
+      this.userLocationLabel = null;
+    }
+    
+    // Remove radius circle
+    if (this.userLocationCircle) {
+      this.userLocationCircle.setMap(null);
+      this.userLocationCircle = null;
+    }
+    
+    // Reset user location
+    this.userLocation = null;
+    
+    // Reset all markers to default state
+    this.resetMarkerHighlights();
+    
+    // Remove distance badges from event cards
+    this.updateEventCardsWithDistance();
+    
+    console.log('🗑️ User location cleared');
+  }
+  
+  async filterNearbyTrucks() {
+    if (!this.userLocation) return;
+    
+    console.log('🚗 Calculating driving distances...');
+    
+    // Get all marker destinations
+    const destinations = this.markers.map(marker => {
+      const pos = marker.getPosition();
+      return new google.maps.LatLng(pos.lat(), pos.lng());
+    });
+    
+    // Use Distance Matrix API with batching (max 25 destinations per request for free tier)
+    const service = new google.maps.DistanceMatrixService();
+    const origin = new google.maps.LatLng(this.userLocation.lat, this.userLocation.lng);
+    const batchSize = 25;
+    
+    try {
+      // Split destinations into batches
+      const batches = [];
+      for (let i = 0; i < destinations.length; i += batchSize) {
+        batches.push(destinations.slice(i, i + batchSize));
+      }
+      
+      // Process all batches
+      const allElements = [];
+      for (const batch of batches) {
+        const response = await new Promise((resolve, reject) => {
+          service.getDistanceMatrix(
+            {
+              origins: [origin],
+              destinations: batch,
+              travelMode: google.maps.TravelMode.DRIVING,
+              unitSystem: google.maps.UnitSystem.IMPERIAL,
+            },
+            (response, status) => {
+              if (status === 'OK') {
+                resolve(response);
+              } else {
+                reject(new Error(`Distance Matrix API error: ${status}`));
+              }
+            }
+          );
+        });
+        
+        allElements.push(...response.rows[0].elements);
+      }
+      
+      // Create a mock response object with combined results
+      const response = {
+        rows: [{
+          elements: allElements
+        }]
+      };
+      
+      let nearbyCount = 0;
+      
+      // Process results for each marker
+      response.rows[0].elements.forEach((element, index) => {
+        const marker = this.markers[index];
+        
+        if (element.status === 'OK') {
+          // Distance in miles (API returns in imperial when unitSystem is IMPERIAL)
+          const distanceMiles = element.distance.value / 1609.34; // Convert meters to miles
+          const durationText = element.duration.text;
+          
+          // Store driving distance and duration with marker
+          marker.drivingDistance = distanceMiles;
+          marker.drivingDuration = durationText;
+          marker.distance = distanceMiles; // For compatibility
+          
+          if (distanceMiles <= this.nearbyRadius) {
+            // Highlight nearby markers
+            this.highlightMarker(marker, distanceMiles);
+            nearbyCount++;
+          } else {
+            // Dim far markers
+            this.dimMarker(marker);
+          }
+        } else {
+          console.warn(`Could not calculate distance for marker ${index}: ${element.status}`);
+          // Fall back to straight-line distance for this marker
+          const markerPos = marker.getPosition();
+          const distance = this.calculateDistance(
+            this.userLocation.lat,
+            this.userLocation.lng,
+            markerPos.lat(),
+            markerPos.lng()
+          );
+          marker.distance = distance;
+          marker.drivingDistance = null;
+          marker.drivingDuration = null;
+          
+          if (distance <= this.nearbyRadius) {
+            this.highlightMarker(marker, distance);
+            nearbyCount++;
+          } else {
+            this.dimMarker(marker);
+          }
+        }
+      });
+      
+      // Update event cards with distance information
+      this.updateEventCardsWithDistance();
+      
+      console.log(`📍 Found ${nearbyCount} trucks within ${this.nearbyRadius} miles driving distance`);
+      
+    } catch (error) {
+      console.error('Failed to calculate driving distances:', error);
+      // Fall back to straight-line distance calculation
+      this.filterNearbyTrucksStraightLine();
+    }
+  }
+  
+  filterNearbyTrucksStraightLine() {
+    // Fallback method using straight-line distance
+    if (!this.userLocation) return;
+    
+    console.log('⚠️ Using straight-line distance as fallback');
+    let nearbyCount = 0;
+    
+    this.markers.forEach((marker) => {
+      const markerPos = marker.getPosition();
+      const distance = this.calculateDistance(
+        this.userLocation.lat,
+        this.userLocation.lng,
+        markerPos.lat(),
+        markerPos.lng()
+      );
+      
+      marker.distance = distance;
+      marker.drivingDistance = null;
+      marker.drivingDuration = null;
+      
+      if (distance <= this.nearbyRadius) {
+        this.highlightMarker(marker, distance);
+        nearbyCount++;
+      } else {
+        this.dimMarker(marker);
+      }
+    });
+    
+    this.updateEventCardsWithDistance();
+    console.log(`📍 Found ${nearbyCount} trucks within ${this.nearbyRadius} miles (straight-line)`);
+  }
+  
+  highlightMarker(marker, distance) {
+    // Update marker icon to be more prominent
+    marker.setIcon({
+      url: (window.siteBaseUrl || '') + '/assets/images/pin.png',
+      scaledSize: new google.maps.Size(40, 40), // Larger
+      anchor: new google.maps.Point(20, 40)
+    });
+    
+    // Make marker more visible
+    marker.setOpacity(1);
+    marker.setZIndex(100);
+  }
+  
+  dimMarker(marker) {
+    // Return marker to normal size but dimmed
+    marker.setIcon({
+      url: (window.siteBaseUrl || '') + '/assets/images/pin.png',
+      scaledSize: new google.maps.Size(28, 28), // Smaller
+      anchor: new google.maps.Point(14, 28)
+    });
+    
+    marker.setOpacity(0.5);
+    marker.setZIndex(1);
+  }
+  
+  resetMarkerHighlights() {
+    // Reset all markers to default state
+    this.markers.forEach(marker => {
+      marker.setIcon({
+        url: (window.siteBaseUrl || '') + '/assets/images/pin.png',
+        scaledSize: new google.maps.Size(32, 32),
+        anchor: new google.maps.Point(16, 32)
+      });
+      marker.setOpacity(1);
+      marker.setZIndex(1);
+      marker.distance = null;
+    });
+  }
+  
+  updateEventCardsWithDistance() {
+    if (!this.userLocation) {
+      // Remove all distance badges
+      document.querySelectorAll('.event-card__distance').forEach(el => el.remove());
+      document.querySelectorAll('.event-card').forEach(card => {
+        card.style.order = '';
+        card.style.display = '';
+      });
+      
+      // Reset list display
+      const eventsList = document.getElementById('events-list');
+      if (eventsList) {
+        eventsList.style.display = '';
+        eventsList.style.flexDirection = '';
+      }
+      return;
+    }
+    
+    const eventCards = document.querySelectorAll('.event-card');
+    
+    eventCards.forEach(card => {
+      const button = card.querySelector('[data-event-id]');
+      if (!button) return;
+      
+      const lat = parseFloat(button.dataset.lat);
+      const lng = parseFloat(button.dataset.lng);
+      
+      if (!lat || !lng) return;
+      
+      // Find the corresponding marker to get driving distance
+      const marker = this.markers.find(m => {
+        const pos = m.getPosition();
+        return Math.abs(pos.lat() - lat) < 0.0001 && Math.abs(pos.lng() - lng) < 0.0001;
+      });
+      
+      let distance, durationText;
+      
+      if (marker && marker.drivingDistance !== null) {
+        // Use driving distance if available
+        distance = marker.drivingDistance;
+        durationText = marker.drivingDuration;
+      } else {
+        // Fall back to straight-line distance
+        distance = this.calculateDistance(
+          this.userLocation.lat,
+          this.userLocation.lng,
+          lat,
+          lng
+        );
+        durationText = null;
+      }
+      
+      // Remove existing distance badge if any
+      const existingBadge = card.querySelector('.event-card__distance');
+      if (existingBadge) {
+        existingBadge.remove();
+      }
+      
+      // Add distance badge
+      const content = card.querySelector('.event-card__content');
+      if (content && distance <= this.nearbyRadius) {
+        const badge = document.createElement('div');
+        badge.className = 'event-card__distance';
+        
+        if (durationText) {
+          // Show both distance and duration for driving distance
+          badge.innerHTML = `🚗 ${distance.toFixed(1)} miles • ${durationText}`;
+        } else {
+          // Show just distance for straight-line fallback
+          badge.innerHTML = `📍 ${distance.toFixed(1)} miles away`;
+        }
+        
+        content.appendChild(badge);
+        
+        // Sort nearby cards to top
+        card.style.order = distance;
+        card.style.display = 'flex'; // Ensure card is visible
+      } else if (distance > this.nearbyRadius) {
+        // Push far cards to bottom
+        card.style.order = 1000 + distance;
+        card.style.display = 'flex'; // Ensure card is visible
+      }
+    });
+    
+    // Make the event list container use flexbox for sorting
+    const eventsList = document.getElementById('events-list');
+    if (eventsList) {
+      eventsList.style.display = 'flex';
+      eventsList.style.flexDirection = 'column';
+    }
+    
+    console.log(`📊 Updated ${eventCards.length} event cards with distance info`);
   }
   
   getEventsFromPage() {
