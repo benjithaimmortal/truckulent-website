@@ -25,6 +25,18 @@
   --dark-grey: #b0b0b0;
   --grey: #2a2a2a;
   --accent: #FF6B61;
+  
+  // Dark mode shadow adjustments
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 3px 6px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+// Light mode shadows
+:root {
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 3px 6px rgba(0, 0, 0, 0.15);
+  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
 
 * {
