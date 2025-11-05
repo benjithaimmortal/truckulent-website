@@ -86,6 +86,12 @@ google_maps:
   default_zoom: 12
   marker_cluster: true
 
+# Weather Configuration
+openweathermap:
+  api_key: "{{ site.openweathermap_api_key }}"
+  cache_duration: 600000  # 10 minutes in milliseconds
+  default_layer: "precipitation_new"  # precipitation_new, temp_new, clouds_new, wind_new
+
 # Supabase Configuration
 supabase:
   url: "{{ site.supabase_url }}"

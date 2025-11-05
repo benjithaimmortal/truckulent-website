@@ -18,6 +18,50 @@ map: true
             <!-- Map Container -->
             <div class="map-container" id="map-container">
                 <div id="main-map" class="main-map"></div>
+                
+                <!-- Weather Toggle Button -->
+                <button class="weather-toggle" id="weather-toggle" aria-label="Toggle weather overlay">
+                    <span class="weather-toggle__icon">🌡️</span>
+                    <span>Weather</span>
+                </button>
+                
+                <!-- Weather Summary Panel -->
+                <div class="weather-summary" id="weather-summary">
+                    <!-- Populated dynamically by JavaScript -->
+                </div>
+                
+                <!-- Weather Legend -->
+                <div class="weather-legend" id="weather-legend">
+                    <div class="weather-legend__header">
+                        <h4>Weather</h4>
+                    </div>
+                    <div class="weather-legend__items">
+                        <div class="legend-item">
+                            <span class="legend-icon">☀️</span>
+                            <span class="legend-label">Clear</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-icon">🌤️</span>
+                            <span class="legend-label">Partly Cloudy</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-icon">☁️</span>
+                            <span class="legend-label">Cloudy</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-icon">🌧️</span>
+                            <span class="legend-label">Rain</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-icon">⛈️</span>
+                            <span class="legend-label">Storms</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-icon">❄️</span>
+                            <span class="legend-label">Snow</span>
+                        </div>
+                    </div>
+                </div>
             </div>
             
             <!-- Events Container -->

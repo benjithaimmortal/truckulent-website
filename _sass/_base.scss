@@ -16,6 +16,17 @@
   --accent: var(--primary);
 }
 
+// Dark mode colors
+[data-theme="dark"] {
+  --text: #e8e8e8;
+  --text-light: #b0b0b0;
+  --border: #3a3a3a;
+  --background: #1a1a1a;
+  --dark-grey: #b0b0b0;
+  --grey: #2a2a2a;
+  --accent: #FF6B61;
+}
+
 * {
   box-sizing: border-box;
 }

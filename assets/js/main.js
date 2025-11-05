@@ -1,3 +1,73 @@
+// Dark mode theme handler
+class ThemeManager {
+  constructor() {
+    this.theme = this.getStoredTheme() || this.getPreferredTheme();
+    this.init();
+  }
+  
+  init() {
+    // Apply theme immediately to prevent flash
+    this.applyTheme(this.theme);
+    
+    // Setup toggle button after DOM is loaded
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => this.setupToggle());
+    } else {
+      this.setupToggle();
+    }
+  }
+  
+  getStoredTheme() {
+    return localStorage.getItem('theme');
+  }
+  
+  getPreferredTheme() {
+    // Check user's system preference
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+    return 'light';
+  }
+  
+  applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    this.theme = theme;
+    localStorage.setItem('theme', theme);
+    this.updateToggleButton();
+  }
+  
+  toggleTheme() {
+    const newTheme = this.theme === 'light' ? 'dark' : 'light';
+    this.applyTheme(newTheme);
+  }
+  
+  updateToggleButton() {
+    const icon = document.getElementById('theme-icon');
+    const label = document.getElementById('theme-label');
+    
+    if (icon && label) {
+      if (this.theme === 'dark') {
+        icon.textContent = '☀️';
+        label.textContent = 'Light';
+      } else {
+        icon.textContent = '🌙';
+        label.textContent = 'Dark';
+      }
+    }
+  }
+  
+  setupToggle() {
+    const toggleButton = document.getElementById('theme-toggle');
+    if (toggleButton) {
+      toggleButton.addEventListener('click', () => this.toggleTheme());
+      this.updateToggleButton();
+    }
+  }
+}
+
+// Initialize theme manager immediately
+window.themeManager = new ThemeManager();
+
 // Map and event handlers only - events are server-rendered
 class FoodTruckApp {
   constructor() {
@@ -11,6 +81,13 @@ class FoodTruckApp {
     this.pittsburghLng = -79.9959;
     this.maxDistanceMiles = 100;
     
+    // Weather integration
+    this.weatherService = null;
+    this.weatherData = new Map();
+    this.weatherOverlay = null;
+    this.weatherEnabled = false;
+    this.weatherLoading = false;
+    
     this.init();
   }
   
@@ -20,9 +97,238 @@ class FoodTruckApp {
       this.getEventsFromPage();
       this.setupEventHandlers();
       this.addEventMarkers();
+      this.initializeWeather();
     } catch (error) {
       console.error('Failed to initialize app:', error);
     }
+  }
+  
+  initializeWeather() {
+    // Initialize weather service if API key is available
+    if (window.openWeatherMapApiKey && window.WeatherService) {
+      this.weatherService = new WeatherService(window.openWeatherMapApiKey);
+      console.log('✅ Weather service initialized');
+      
+      // Setup weather toggle button
+      this.setupWeatherToggle();
+    } else {
+      console.warn('⚠️ Weather service not available (missing API key or WeatherService class)');
+    }
+  }
+  
+  setupWeatherToggle() {
+    const toggleBtn = document.getElementById('weather-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => this.toggleWeather());
+    }
+  }
+  
+  async toggleWeather() {
+    this.weatherEnabled = !this.weatherEnabled;
+    const toggleBtn = document.getElementById('weather-toggle');
+    const weatherLegend = document.getElementById('weather-legend');
+    const weatherSummary = document.getElementById('weather-summary');
+    
+    if (this.weatherEnabled) {
+      // Enable weather
+      toggleBtn?.classList.add('active');
+      if (weatherLegend) weatherLegend.classList.add('visible');
+      
+      await this.loadWeatherData();
+      this.showWeatherOverlay();
+      this.updateMarkersWithWeather();
+      this.showWeatherSummary();
+    } else {
+      // Disable weather
+      toggleBtn?.classList.remove('active');
+      if (weatherLegend) weatherLegend.classList.remove('visible');
+      if (weatherSummary) weatherSummary.classList.remove('visible');
+      
+      this.hideWeatherOverlay();
+      this.updateMarkersWithWeather();
+    }
+  }
+  
+  async loadWeatherData() {
+    if (!this.weatherService || this.weatherLoading) return;
+    
+    this.weatherLoading = true;
+    const toggleBtn = document.getElementById('weather-toggle');
+    if (toggleBtn) {
+      toggleBtn.innerHTML = '<span class="weather-toggle__spinner">🔄</span><span>Loading...</span>';
+    }
+    
+    try {
+      // Get unique locations from events
+      const locations = this.events
+        .filter(event => event.lat && event.lng)
+        .map(event => ({ lat: event.lat, lng: event.lng }));
+      
+      // Fetch weather for all locations
+      const weatherMap = await this.weatherService.getWeatherForLocations(locations);
+      
+      // Store weather data
+      this.weatherData = weatherMap;
+      
+      console.log(`✅ Loaded weather for ${weatherMap.size} locations`);
+    } catch (error) {
+      console.error('Failed to load weather data:', error);
+    } finally {
+      this.weatherLoading = false;
+      this.updateWeatherToggleButton();
+    }
+  }
+  
+  updateWeatherToggleButton() {
+    const toggleBtn = document.getElementById('weather-toggle');
+    if (!toggleBtn) return;
+    
+    if (this.weatherEnabled) {
+      toggleBtn.innerHTML = '<span class="weather-toggle__icon">🌤️</span><span>Weather</span>';
+    } else {
+      toggleBtn.innerHTML = '<span class="weather-toggle__icon">🌡️</span><span>Weather</span>';
+    }
+  }
+  
+  showWeatherOverlay() {
+    if (!this.map || !this.weatherService) return;
+    
+    // Create weather tile overlay if it doesn't exist
+    if (!this.weatherOverlay) {
+      this.weatherOverlay = this.weatherService.createWeatherTileLayer('precipitation_new', {
+        opacity: 0.5
+      });
+    }
+    
+    // Add overlay to map
+    this.map.overlayMapTypes.push(this.weatherOverlay);
+  }
+  
+  hideWeatherOverlay() {
+    if (!this.map) return;
+    
+    // Remove weather overlay from map
+    if (this.weatherOverlay) {
+      const index = this.map.overlayMapTypes.getArray().indexOf(this.weatherOverlay);
+      if (index !== -1) {
+        this.map.overlayMapTypes.removeAt(index);
+      }
+    }
+  }
+  
+  updateMarkersWithWeather() {
+    if (!this.weatherEnabled || !this.weatherData || this.weatherData.size === 0) {
+      // Remove weather labels from markers
+      this.markers.forEach(marker => {
+        if (marker.weatherLabel) {
+          marker.weatherLabel.setMap(null);
+          marker.weatherLabel = null;
+        }
+      });
+      return;
+    }
+    
+    // Add weather labels to markers
+    this.markers.forEach(marker => {
+      if (marker.eventData) {
+        const weather = this.getWeatherForLocation(marker.eventData.lat, marker.eventData.lng);
+        if (weather && !weather.error) {
+          this.addWeatherLabelToMarker(marker, weather);
+        }
+      }
+    });
+  }
+  
+  addWeatherLabelToMarker(marker, weather) {
+    // Remove existing label if any
+    if (marker.weatherLabel) {
+      marker.weatherLabel.setMap(null);
+    }
+    
+    // Create custom overlay for weather badge
+    const WeatherLabel = class extends google.maps.OverlayView {
+      constructor(position, emoji, temp) {
+        super();
+        this.position = position;
+        this.emoji = emoji;
+        this.temp = temp;
+        this.div = null;
+      }
+      
+      onAdd() {
+        const div = document.createElement('div');
+        div.className = 'weather-marker-label';
+        div.innerHTML = `
+          <div class="weather-marker-badge">
+            <span class="weather-marker-emoji">${this.emoji}</span>
+            <span class="weather-marker-temp">${this.temp}°</span>
+          </div>
+        `;
+        
+        this.div = div;
+        const panes = this.getPanes();
+        panes.overlayLayer.appendChild(div);
+      }
+      
+      draw() {
+        const overlayProjection = this.getProjection();
+        const position = overlayProjection.fromLatLngToDivPixel(this.position);
+        
+        if (this.div) {
+          this.div.style.left = (position.x - 20) + 'px';
+          this.div.style.top = (position.y - 50) + 'px';
+        }
+      }
+      
+      onRemove() {
+        if (this.div) {
+          this.div.parentNode.removeChild(this.div);
+          this.div = null;
+        }
+      }
+    };
+    
+    const label = new WeatherLabel(
+      marker.getPosition(),
+      weather.emoji,
+      weather.temp
+    );
+    
+    label.setMap(this.map);
+    marker.weatherLabel = label;
+  }
+  
+  showWeatherSummary() {
+    const weatherSummary = document.getElementById('weather-summary');
+    if (!weatherSummary || this.weatherData.size === 0) return;
+    
+    // Get a representative weather sample (first location)
+    const firstWeather = Array.from(this.weatherData.values())[0];
+    if (!firstWeather || firstWeather.error) return;
+    
+    weatherSummary.innerHTML = `
+      <div class="weather-summary-content">
+        <div class="weather-summary-icon">${firstWeather.emoji}</div>
+        <div class="weather-summary-details">
+          <div class="weather-summary-temp">${firstWeather.temp}°F</div>
+          <div class="weather-summary-condition">${firstWeather.description}</div>
+        </div>
+      </div>
+      <div class="weather-summary-note">Current conditions in Pittsburgh area</div>
+    `;
+    
+    weatherSummary.classList.add('visible');
+  }
+  
+  getWeatherForLocation(lat, lng) {
+    if (!this.weatherData || this.weatherData.size === 0) return null;
+    
+    // Round coordinates to match cached keys
+    const roundedLat = Math.round(lat * 100) / 100;
+    const roundedLng = Math.round(lng * 100) / 100;
+    const key = `${roundedLat},${roundedLng}`;
+    
+    return this.weatherData.get(key);
   }
   
   getEventsFromPage() {
@@ -243,12 +549,17 @@ class FoodTruckApp {
           }
         });
         
+        // Store event data with marker for weather updates
+        marker.eventData = event;
+        
         const infoWindow = new google.maps.InfoWindow({
           content: this.createInfoWindowContent(event)
         });
         
         marker.addListener('click', () => {
           this.closeAllInfoWindows();
+          // Refresh content with latest weather data
+          infoWindow.setContent(this.createInfoWindowContent(event));
           infoWindow.open(this.map, marker);
         });
         
@@ -278,8 +589,11 @@ class FoodTruckApp {
   }
   
   clearMarkers() {
-    // Remove all markers from map
+    // Remove all markers and weather labels from map
     this.markers.forEach(marker => {
+      if (marker.weatherLabel) {
+        marker.weatherLabel.setMap(null);
+      }
       marker.setMap(null);
     });
     this.markers = [];
@@ -312,12 +626,34 @@ class FoodTruckApp {
       }
     }
     
+    // Get weather data if available
+    let weatherHTML = '';
+    if (this.weatherEnabled && event.lat && event.lng) {
+      const weather = this.getWeatherForLocation(event.lat, event.lng);
+      if (weather && !weather.error) {
+        weatherHTML = `
+          <div class="map-info__weather">
+            <div class="weather-summary">
+              <span class="weather-icon">${weather.emoji}</span>
+              <span class="weather-temp">${weather.temp}°F</span>
+              <span class="weather-condition">${weather.description}</span>
+            </div>
+            <div class="weather-details">
+              ${weather.precipitation > 0 ? `<span>💧 ${weather.precipitation}% chance of rain</span>` : ''}
+              ${weather.windSpeed ? `<span>💨 Wind: ${weather.windSpeed} mph ${weather.windDirection}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
+    }
+    
     return `
       <div class="map-info">
         <h3 class="map-info__title">${event.truck_name}</h3>
         <p class="map-info__venue">${event.venue}</p>
         <p class="map-info__datetime">📅 ${eventDateTime}</p>
         <p class="map-info__address">${event.raw_address}${event.city ? ', ' + event.city : ''}</p>
+        ${weatherHTML}
         <div class="map-info__actions">
           <a href="https://www.google.com/maps/dir/?api=1&destination=${event.lat},${event.lng}" target="_blank" class="btn btn--small btn--secondary">Directions</a>
           ${event.source_url ? `<a href="${event.source_url}" target="_blank" class="btn btn--small btn--primary">${sourceLinkText}</a>` : ''}

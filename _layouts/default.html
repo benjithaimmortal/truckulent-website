@@ -34,6 +34,10 @@
                 <img src="{{ '/assets/images/pin.png' | relative_url }}" alt="Food Truck Pin" class="header__logo-icon">
                 <span class="header__logo-text">{{ site.title }}</span>
             </a>
+            <button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode">
+                <span class="theme-toggle__icon" id="theme-icon">🌙</span>
+                <span class="theme-toggle__label" id="theme-label">Dark</span>
+            </button>
         </div>
     </header>
 
@@ -58,9 +62,11 @@
         events: {{ site.data.events | jsonify }}
       };
       window.siteBaseUrl = '{{ site.baseurl }}';
+      window.openWeatherMapApiKey = '{{ site.openweathermap_api_key }}';
     </script>
     
     <!-- JavaScript -->
+    <script src="{{ '/assets/js/weather.js' | relative_url }}"></script>
     <script src="{{ '/assets/js/main.js' | relative_url }}"></script>
 </body>
 </html>
