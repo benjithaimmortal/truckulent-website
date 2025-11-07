@@ -76,6 +76,11 @@ class FoodTruckApp {
     this.infoWindows = [];
     this.events = [];
     
+    // Favorite trucks
+    this.favoriteTrucks = new Map();
+    this.favoriteStorageKey = 'favoriteTrucks';
+    this.favoriteEmoji = '🚚';
+    
     // Pittsburgh coordinates and distance filter
     this.pittsburghLat = 40.4406;
     this.pittsburghLng = -79.9959;
@@ -94,6 +99,9 @@ class FoodTruckApp {
     this.userLocationLabel = null;
     this.nearbyRadius = 5; // miles
     this.autocomplete = null;
+    this.activeHighlightTimer = null;
+    this.activeHighlightCard = null;
+    this.markersByTruckId = new Map();
     
     this.init();
   }
@@ -102,6 +110,7 @@ class FoodTruckApp {
     try {
       this.initializeMap();
       this.getEventsFromPage();
+      this.initializeFavorites();
       this.setupEventHandlers();
       this.addEventMarkers();
       this.initializeWeather();
@@ -1057,6 +1066,404 @@ class FoodTruckApp {
         this.focusOnEvent({ id: eventId, lat: lat, lng: lng });
       });
     });
+
+    this.setupPinButtons();
+  }
+
+  initializeFavorites() {
+    this.favoriteTrucks = this.loadFavoriteTrucks();
+    this.setupFavoriteListHandlers();
+    this.renderFavoriteTrucks();
+  }
+
+  setupPinButtons() {
+    const pinButtons = document.querySelectorAll('.event-card__pin');
+    pinButtons.forEach(button => {
+      if (button.dataset.pinHandlerAttached === 'true') {
+        return;
+      }
+
+      const truckName = this.getTruckNameFromButton(button);
+      const truckId = this.normalizeTruckId(button.dataset.truckId) || this.generateTruckIdFromName(truckName);
+      if (truckId) {
+        button.dataset.truckId = truckId;
+      }
+      if (truckName) {
+        button.dataset.truckName = truckName;
+      }
+
+      button.addEventListener('click', () => {
+        const currentName = this.getTruckNameFromButton(button);
+        const currentId = this.normalizeTruckId(button.dataset.truckId) || this.generateTruckIdFromName(currentName);
+        this.toggleFavorite(currentId, currentName);
+      });
+
+      button.dataset.pinHandlerAttached = 'true';
+    });
+
+    this.updateAllPinButtons();
+  }
+
+  setupFavoriteListHandlers() {
+    const favoriteList = document.getElementById('favorite-trucks-list');
+    if (!favoriteList || favoriteList.dataset.favoriteHandlerAttached === 'true') {
+      return;
+    }
+
+    favoriteList.addEventListener('click', (event) => {
+      const target = event.target.closest('.favorite-truck');
+      if (!target) {
+        return;
+      }
+
+      const truckId = this.normalizeTruckId(target.dataset.truckId);
+      const truckName = this.normalizeTruckName(target.dataset.truckName);
+      this.handleFavoriteTruckClick(truckId, truckName);
+    });
+
+    favoriteList.dataset.favoriteHandlerAttached = 'true';
+  }
+
+  handleFavoriteTruckClick(truckId, truckName) {
+    if (!truckId) {
+      return;
+    }
+
+    this.focusOnTruck(truckId, truckName);
+    this.highlightEventCard(truckId);
+  }
+
+  loadFavoriteTrucks() {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return new Map();
+    }
+
+    try {
+      const stored = window.localStorage.getItem(this.favoriteStorageKey);
+      if (!stored) {
+        return new Map();
+      }
+
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed)) {
+        return new Map();
+      }
+
+      const favorites = new Map();
+      parsed.forEach(item => {
+        if (item && item.id) {
+          const id = this.normalizeTruckId(item.id);
+          const name = this.normalizeTruckName(item.name) || id;
+          if (id) {
+            favorites.set(id, name);
+          }
+        }
+      });
+
+      return favorites;
+    } catch (error) {
+      console.warn('Failed to load favorite trucks from storage:', error);
+      return new Map();
+    }
+  }
+
+  saveFavoriteTrucks() {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+
+    try {
+      const serialized = Array.from(this.favoriteTrucks.entries()).map(([id, name]) => ({ id, name }));
+      window.localStorage.setItem(this.favoriteStorageKey, JSON.stringify(serialized));
+    } catch (error) {
+      console.warn('Failed to save favorite trucks to storage:', error);
+    }
+  }
+
+  toggleFavorite(truckId, truckName) {
+    const id = this.normalizeTruckId(truckId);
+    if (!id) {
+      return;
+    }
+
+    const name = this.normalizeTruckName(truckName) || id;
+
+    if (this.favoriteTrucks.has(id)) {
+      this.favoriteTrucks.delete(id);
+    } else {
+      this.favoriteTrucks.set(id, name);
+    }
+
+    this.saveFavoriteTrucks();
+    this.renderFavoriteTrucks();
+    this.updateAllPinButtons();
+  }
+
+  normalizeTruckId(truckId) {
+    if (!truckId) {
+      return '';
+    }
+    return truckId.toString().trim();
+  }
+
+  normalizeTruckName(truckName) {
+    if (!truckName) {
+      return '';
+    }
+    return truckName.toString().trim();
+  }
+
+  generateTruckIdFromName(truckName) {
+    const normalized = this.normalizeTruckName(truckName);
+    if (!normalized) {
+      return '';
+    }
+    const slug = normalized.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    return slug || normalized;
+  }
+
+  updateAllPinButtons() {
+    const pinButtons = document.querySelectorAll('.event-card__pin');
+    pinButtons.forEach(button => {
+      const truckId = this.normalizeTruckId(button.dataset.truckId);
+      const truckName = this.getTruckNameFromButton(button) || truckId;
+      const isFavorite = truckId ? this.favoriteTrucks.has(truckId) : false;
+      this.updatePinButton(button, isFavorite, truckName);
+    });
+  }
+
+  updatePinButton(button, isFavorite, truckName) {
+    if (!button) {
+      return;
+    }
+
+    const labelName = truckName && truckName.trim() ? truckName : 'this truck';
+    const icon = button.querySelector('.event-card__pin-icon');
+    const text = button.querySelector('.event-card__pin-text');
+    button.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
+    button.setAttribute('aria-label', isFavorite ? `Unpin ${labelName}` : `Pin ${labelName}`);
+    button.classList.toggle('event-card__pin--active', Boolean(isFavorite));
+
+    if (icon) {
+      icon.textContent = isFavorite ? '⭐' : '📌';
+    }
+
+    if (text) {
+      text.textContent = isFavorite ? 'Pinned' : 'Pin Truck';
+    }
+  }
+
+  focusOnTruck(truckId, truckName) {
+    if (!this.map) {
+      return;
+    }
+
+    const id = this.normalizeTruckId(truckId);
+    const name = this.normalizeTruckName(truckName);
+    let marker = null;
+    if (id && this.markersByTruckId.has(id)) {
+      const markerList = this.markersByTruckId.get(id) || [];
+      marker = markerList[0] || null;
+    }
+
+    if (!marker) {
+      marker = this.findMarkerByTruckId(id, name);
+    }
+
+    let position = marker ? marker.getPosition() : null;
+
+    if (!marker || !position) {
+      const fallbackEvent = this.findEventByTruckId(id, name);
+      if (fallbackEvent && fallbackEvent.lat && fallbackEvent.lng) {
+        position = new google.maps.LatLng(parseFloat(fallbackEvent.lat), parseFloat(fallbackEvent.lng));
+      }
+    }
+
+    if (!position) {
+      console.warn(`No marker or position found for truck ${name || id}`);
+      return;
+    }
+
+    this.map.panTo(position);
+    if (this.map.getZoom() < 15) {
+      this.map.setZoom(15);
+    }
+
+    if (marker) {
+      const markerIndex = this.markers.indexOf(marker);
+      if (markerIndex !== -1) {
+        const infoWindow = this.infoWindows[markerIndex];
+        if (infoWindow) {
+          this.closeAllInfoWindows();
+          if (marker.eventData) {
+            infoWindow.setContent(this.createInfoWindowContent(marker.eventData));
+          }
+          infoWindow.open(this.map, marker);
+        }
+      }
+    }
+  }
+
+  findMarkerByTruckId(truckId, truckName) {
+    const normalizedId = this.normalizeTruckId(truckId);
+    if (normalizedId && this.markersByTruckId.has(normalizedId)) {
+      const markerList = this.markersByTruckId.get(normalizedId) || [];
+      if (markerList.length > 0) {
+        return markerList[0];
+      }
+    }
+
+    const normalizedName = this.normalizeTruckName(truckName);
+    if (normalizedName) {
+      const matchedByName = this.markers.find(marker => {
+        if (!marker.eventData || !marker.eventData.truck_name) {
+          return false;
+        }
+        return this.normalizeTruckName(marker.eventData.truck_name) === normalizedName;
+      });
+      if (matchedByName) {
+        return matchedByName;
+      }
+    }
+
+    return null;
+  }
+
+  findEventByTruckId(truckId, truckName) {
+    const normalizedId = this.normalizeTruckId(truckId);
+    if (normalizedId) {
+      const matchById = this.events.find(event => this.generateTruckIdFromName(event.truck_name) === normalizedId);
+      if (matchById) {
+        return matchById;
+      }
+    }
+
+    const normalizedName = this.normalizeTruckName(truckName);
+    if (normalizedName) {
+      const matchByName = this.events.find(event => this.normalizeTruckName(event.truck_name) === normalizedName);
+      if (matchByName) {
+        return matchByName;
+      }
+    }
+
+    return null;
+  }
+
+  highlightEventCard(truckId) {
+    const card = this.findEventCardByTruckId(truckId);
+    if (!card) {
+      return;
+    }
+
+    if (typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    if (this.activeHighlightCard && this.activeHighlightCard !== card) {
+      this.activeHighlightCard.classList.remove('event-card--highlight');
+    }
+
+    card.classList.add('event-card--highlight');
+    this.activeHighlightCard = card;
+
+    if (this.activeHighlightTimer) {
+      clearTimeout(this.activeHighlightTimer);
+    }
+
+    const clearHighlight = () => {
+      card.classList.remove('event-card--highlight');
+      this.activeHighlightCard = null;
+      this.activeHighlightTimer = null;
+    };
+
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      this.activeHighlightTimer = window.setTimeout(clearHighlight, 2000);
+    } else {
+      clearHighlight();
+    }
+  }
+
+  findEventCardByTruckId(truckId) {
+    const id = this.normalizeTruckId(truckId);
+    if (!id) {
+      return null;
+    }
+
+    const selectorId = this.escapeSelector(id);
+    return document.querySelector(`.event-card[data-truck-id="${selectorId}"]`);
+  }
+
+  escapeSelector(value) {
+    if (!value) {
+      return '';
+    }
+
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(value);
+    }
+
+    return value.replace(/([!"#$%&'()*+,./:;<=>?@\[\\\]\^`{|}~])/g, '\\$1');
+  }
+
+  renderFavoriteTrucks() {
+    const container = document.getElementById('favorite-trucks');
+    const list = document.getElementById('favorite-trucks-list');
+
+    if (!container || !list) {
+      return;
+    }
+
+    list.innerHTML = '';
+
+    if (this.favoriteTrucks.size === 0) {
+      container.hidden = true;
+      return;
+    }
+
+    container.hidden = false;
+
+    this.favoriteTrucks.forEach((name, id) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'favorite-truck';
+      item.dataset.truckId = id;
+      item.dataset.truckName = name;
+      item.setAttribute('aria-label', `View ${name} on the map`);
+
+      const emojiSpan = document.createElement('span');
+      emojiSpan.className = 'favorite-truck__emoji';
+      emojiSpan.setAttribute('aria-hidden', 'true');
+      emojiSpan.textContent = this.favoriteEmoji;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'favorite-truck__name';
+      nameSpan.textContent = name;
+
+      item.append(emojiSpan, nameSpan);
+      list.appendChild(item);
+    });
+  }
+
+  getTruckNameFromButton(button) {
+    if (!button) {
+      return '';
+    }
+
+    if (button.dataset.truckName) {
+      return this.normalizeTruckName(button.dataset.truckName);
+    }
+
+    const card = button.closest('.event-card');
+    if (!card) {
+      return '';
+    }
+
+    if (card.dataset.truckName) {
+      return this.normalizeTruckName(card.dataset.truckName);
+    }
+
+    const truckElement = card.querySelector('.event-card__truck');
+    return this.normalizeTruckName(truckElement ? truckElement.textContent : '');
   }
   
   addEventMarkers() {
@@ -1094,6 +1501,14 @@ class FoodTruckApp {
         
         // Store event data with marker for weather updates
         marker.eventData = event;
+        marker.truckId = this.generateTruckIdFromName(event.truck_name);
+        marker.truckName = event.truck_name;
+        if (marker.truckId) {
+          if (!this.markersByTruckId.has(marker.truckId)) {
+            this.markersByTruckId.set(marker.truckId, []);
+          }
+          this.markersByTruckId.get(marker.truckId).push(marker);
+        }
         
         const infoWindow = new google.maps.InfoWindow({
           content: this.createInfoWindowContent(event)
@@ -1140,6 +1555,7 @@ class FoodTruckApp {
       marker.setMap(null);
     });
     this.markers = [];
+    this.markersByTruckId.clear();
     
     // Close all info windows
     this.infoWindows.forEach(infoWindow => {

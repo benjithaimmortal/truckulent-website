@@ -98,6 +98,13 @@ map: true
                 <div class="events__header">
                     <h2 class="events__title">Upcoming Events</h2>
                 </div>
+
+                <div class="favorite-trucks" id="favorite-trucks" hidden>
+                    <div class="favorite-trucks__header">
+                        <h3 class="favorite-trucks__title">Pinned Trucks</h3>
+                    </div>
+                    <div class="favorite-trucks__list" id="favorite-trucks-list" aria-live="polite"></div>
+                </div>
                 
                 <div class="events__list" id="events-list">
                     {% if site.data.events and site.data.events.size > 0 %}
@@ -116,7 +123,7 @@ map: true
                                 {% assign has_address = true %}
                             {% endif %}
                             
-                            <div class="event-card{% unless has_location %} event-card--no-actions{% endunless %}">
+                            <div class="event-card" data-truck-name="{{ event.truck_name | escape }}" data-truck-id="{{ event.truck_name | slugify }}">
                                 <div class="event-card__date">
                                     <span class="date__month">{{ start_date | date: "%b" }}</span>
                                     <span class="date__day">{{ start_date | date: "%d" }}</span>
@@ -143,12 +150,23 @@ map: true
                                     {% endif %}
                                 </div>
                                 
-                                {% if has_location %}
-                                    <div class="event-card__actions">
+                                <div class="event-card__actions">
+                                    {% if has_location %}
                                         <button class="btn btn--small btn--pill" data-event-id="{{ event.id }}" data-lat="{{ event.lat }}" data-lng="{{ event.lng }}">View on Map</button>
                                         <a href="https://www.google.com/maps/dir/?api=1&destination={{ event.lat }},{{ event.lng }}" target="_blank" class="btn btn--small btn--secondary btn--pill">Directions</a>
-                                    </div>
-                                {% endif %}
+                                    {% endif %}
+                                    <button 
+                                        class="btn btn--small btn--pill event-card__pin" 
+                                        type="button" 
+                                        data-truck-name="{{ event.truck_name | escape }}"
+                                        data-truck-id="{{ event.truck_name | slugify }}"
+                                        aria-pressed="false"
+                                        aria-label="Pin {{ event.truck_name }}"
+                                    >
+                                        <span class="event-card__pin-icon" aria-hidden="true">📌</span>
+                                        <span class="event-card__pin-text">Pin Truck</span>
+                                    </button>
+                                </div>
                             </div>
                         {% endfor %}
                     {% else %}

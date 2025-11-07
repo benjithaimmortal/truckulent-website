@@ -50,6 +50,8 @@
   overflow: hidden;
   position: relative;
   min-height: 100px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  scroll-margin-top: 80px;
   
   &__date {
     display: flex;
@@ -123,7 +125,17 @@
     bottom: 0.75rem;
     right: 0.75rem;
     display: flex;
+    align-items: center;
+    justify-content: flex-end;
     gap: 0.5rem;
+    flex-wrap: wrap;
+    max-width: calc(100% - 1.5rem);
+  }
+
+  &--highlight {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 68, 56, 0.25);
+    transform: translateY(-2px);
   }
 }
 
@@ -710,4 +722,119 @@
   padding: 0.25rem 0.5rem;
   border-radius: 12px;
   margin-top: 0.5rem;
+}
+
+.event-card__pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--background);
+  color: var(--text);
+  border-color: var(--border);
+  transition: all 0.2s ease;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--grey);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  &--active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--background);
+
+    &:hover,
+    &:focus-visible {
+      background: var(--dark-grey);
+      border-color: var(--dark-grey);
+      color: var(--background);
+    }
+  }
+}
+
+.event-card__pin-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.event-card__pin-text {
+  font-weight: 600;
+}
+
+.favorite-trucks {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: var(--shadow-sm);
+}
+
+.favorite-trucks__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.favorite-trucks__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.favorite-trucks__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.favorite-truck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--grey);
+  color: var(--text);
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: var(--shadow-sm);
+
+  &:hover,
+  &:focus-visible {
+    background: var(--background);
+    border-color: var(--accent);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+.favorite-truck__emoji {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.favorite-truck__name {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .favorite-trucks {
+    padding: 0.75rem;
+  }
+
+  .favorite-trucks__list {
+    gap: 0.35rem;
+  }
+
+  .favorite-truck {
+    padding: 0.3rem 0.65rem;
+    font-size: 0.8rem;
+  }
 }
